@@ -6,67 +6,180 @@
   <meta name="theme-color" content="#f5f3ee">
   <title>CASA — Nuestro hogar</title>
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div><div class="brand">⌂ CASA</div><div class="sub">Nuestro hogar, organizado</div></div>
-    <button class="avatar" id="whoBtn" aria-label="Cambiar persona">👤</button>
-  </header>
-  <main>
-    <section class="welcome">
-      <p class="eyebrow">ESPACIO FAMILIAR</p>
-      <h1 id="greeting">¡Hola!</h1>
-      <p id="todayLine" class="muted"></p>
-      <div class="summary"><strong id="pendingCount">0</strong><span>tareas pendientes</span></div>
-    </section>
 
-    <section class="quick-grid" aria-label="Secciones">
-      <button class="tile blue" data-tab="agenda"><span>📅</span><b>Agenda</b><small>Citas y eventos</small></button>
-      <button class="tile green" data-tab="tasks"><span>✓</span><b>Tareas</b><small>Organizar la casa</small></button>
-      <button class="tile yellow" data-tab="shopping"><span>🛒</span><b>Compra</b><small>Lista compartida</small></button>
-      <button class="tile purple" data-tab="expenses"><span>€</span><b>Gastos</b><small>Control del hogar</small></button>
-      <button class="tile rose" data-tab="board"><span>📌</span><b>Tablón</b><small>Avisos y notas</small></button>
-      <button class="tile teal" data-tab="menu"><span>🍽️</span><b>Menú</b><small>Comidas y cenas</small></button>
-    </section>
-
-    <section class="panel">
-      <div class="section-head"><h2>Lo próximo</h2><button class="text-btn" data-tab="agenda">Ver agenda</button></div>
-      <div id="upcoming" class="empty">Todavía no hay eventos.</div>
-    </section>
-    <section class="panel">
-      <div class="section-head"><h2>Tareas pendientes</h2><button class="text-btn" data-tab="tasks">Ver todas</button></div>
-      <div id="taskPreview" class="empty">No hay tareas pendientes. ¡Todo al día!</div>
-    </section>
-  </main>
-
-  <nav class="bottom-nav">
-    <button class="active" data-tab="home"><span>⌂</span>Inicio</button>
-    <button data-tab="agenda"><span>▦</span>Agenda</button>
-    <button data-tab="tasks"><span>✓</span>Tareas</button>
-    <button data-tab="shopping"><span>🛒</span>Compra</button>
-    <button data-tab="more"><span>•••</span>Más</button>
-  </nav>
-
-  <dialog id="personDialog">
-    <form method="dialog">
-      <h2>¿Quién está usando CASA?</h2>
-      <p class="muted">Selecciona tu nombre para identificar las tareas y los gastos.</p>
-      <div class="person-options">
-        <button type="button" class="person" data-person="Mamá">👩 Mamá</button>
-        <button type="button" class="person" data-person="Papá">👨 Papá</button>
-        <button type="button" class="person" data-person="Yo">🙂 Yo</button>
+  <!-- Pantalla de autenticación -->
+  <div id="authScreen" class="screen">
+    <div class="auth-card">
+      <div class="brand">⌂ CASA</div>
+      <h2 id="authTitle">Iniciar sesión</h2>
+      <div class="auth-tabs">
+        <button class="tab active" data-tab="login">Entrar</button>
+        <button class="tab" data-tab="register">Crear cuenta</button>
       </div>
-      <button class="secondary full">Cerrar</button>
-    </form>
-  </dialog>
+      <form id="authForm">
+        <div class="field">
+          <label>Correo electrónico</label>
+          <input type="email" id="authEmail" placeholder="correo@ejemplo.com" required>
+        </div>
+        <div class="field">
+          <label>Contraseña</label>
+          <input type="password" id="authPassword" placeholder="••••••••" required>
+        </div>
+        <div class="field" id="registerNameField" style="display:none">
+          <label>Cómo te llamas en casa</label>
+          <input type="text" id="authName" placeholder="Ej. Mamá" required>
+        </div>
+        <button type="submit" class="primary full" id="authBtn">Entrar</button>
+        <button type="button" class="secondary full" id="switchAuth">¿No tienes cuenta? Regístrate</button>
+        <p class="muted center">Sólo para tu familia. Los datos viven en Supabase, no en este dispositivo.</p>
+      </form>
+    </div>
+  </div>
 
-  <dialog id="sectionDialog">
-    <form method="dialog" class="section-form">
-      <div class="section-head"><h2 id="dialogTitle">Sección</h2><button class="close" aria-label="Cerrar">×</button></div>
-      <div id="sectionBody"></div>
-    </form>
-  </dialog>
+  <!-- App principal -->
+  <div id="app" class="screen hidden">
+    <header class="topbar">
+      <div>
+        <div class="brand">⌂ CASA</div>
+        <div class="sub" id="userLine">Conectando…</div>
+      </div>
+      <button class="text-btn" id="logoutBtn">Cerrar sesión</button>
+    </header>
+
+    <main>
+      <!-- Inicio -->
+      <section id="homeView" class="view active">
+        <div class="welcome">
+          <p class="eyebrow">ESPACIO FAMILIAR</p>
+          <h1 id="greeting">¡Hola!</h1>
+          <p id="todayLine" class="muted"></p>
+          <div class="summary"><strong id="pendingCount">0</strong><span>tareas pendientes</span></div>
+        </div>
+
+        <div class="quick-grid" aria-label="Secciones">
+          <button class="tile blue" data-view="calendar"><span>📅</span><b>Calendario</b><small>Citas y eventos</small></button>
+          <button class="tile green" data-view="tasks"><span>✓</span><b>Tareas</b><small>Organizar la casa</small></button>
+          <button class="tile yellow" data-view="shopping"><span>🛒</span><b>Compra</b><small>Lista compartida</small></button>
+          <button class="tile purple" data-view="expenses"><span>€</span><b>Gastos</b><small>Control del hogar</small></button>
+          <button class="tile rose" data-view="board"><span>📌</span><b>Tablón</b><small>Avisos y notas</small></button>
+          <button class="tile teal" data-view="menu"><span>🍽️</span><b>Menú</b><small>Comidas y cenas</small></button>
+        </div>
+
+        <section class="panel">
+          <div class="section-head"><h2>Lo próximo</h2><button class="text-btn" data-view="calendar">Ver calendario</button></div>
+          <div id="upcoming" class="empty">Sincronizando eventos…</div>
+        </section>
+        <section class="panel">
+          <div class="section-head"><h2>Tareas pendientes</h2><button class="text-btn" data-view="tasks">Ver todas</button></div>
+          <div id="taskPreview" class="empty">Cargando tareas…</div>
+        </section>
+      </section>
+
+      <!-- Calendario -->
+      <section id="calendarView" class="view hidden">
+        <div class="section-head">
+          <h2>Calendario familiar</h2>
+          <button class="primary" id="addEventBtn">+ Nuevo evento</button>
+        </div>
+        <div id="calendar" style="max-width:900px; margin: 0 auto;"></div>
+      </section>
+
+      <!-- Tareas -->
+      <section id="tasksView" class="view hidden">
+        <div class="section-head"><h2>Tareas</h2><button class="primary" id="addTaskBtn">+ Nueva tarea</button></div>
+        <div id="tasksList" class="empty">Cargando…</div>
+      </section>
+
+      <!-- Compra -->
+      <section id="shoppingView" class="view hidden">
+        <div class="section-head"><h2>Lista de la compra</h2><button class="primary" id="addShopBtn">+ Producto</button></div>
+        <div id="shoppingList" class="empty">Cargando…</div>
+      </section>
+
+      <!-- Gastos -->
+      <section id="expensesView" class="view hidden">
+        <div class="section-head"><h2>Gastos</h2><button class="primary" id="addExpenseBtn">+ Gasto</button></div>
+        <div class="money" id="expenseTotal">0,00 €</div>
+        <div id="expensesList" class="empty">Cargando…</div>
+      </section>
+
+      <!-- Tablón -->
+      <section id="boardView" class="view hidden">
+        <div class="section-head"><h2>Tablón familiar</h2><button class="primary" id="addNoteBtn">+ Aviso</button></div>
+        <div id="notesList" class="empty">Cargando…</div>
+      </section>
+
+      <!-- Menú -->
+      <section id="menuView" class="view hidden">
+        <div class="section-head"><h2>Menú semanal</h2><button class="primary" id="saveMenuBtn">Guardar menú</button></div>
+        <div id="menuList"></div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="active" data-view="home"><span>⌂</span>Inicio</button>
+      <button data-view="calendar"><span>📅</span>Calendario</button>
+      <button data-view="tasks"><span>✓</span>Tareas</button>
+      <button data-view="shopping"><span>🛒</span>Compra</button>
+      <button data-view="expenses"><span>€</span>Gastos</button>
+      <button data-view="board"><span>📌</span>Tablón</button>
+      <button data-view="menu"><span>🍽️</span>Menú</button>
+    </nav>
+
+    <!-- Modales -->
+    <dialog id="eventDialog">
+      <form method="dialog" class="modal-form">
+        <div class="modal-head"><h3>Nuevo evento</h3><button class="close">×</button></div>
+        <div class="field"><label>Título</label><input id="evTitle" type="text" required></div>
+        <div class="field"><label>Fecha</label><input id="evDate" type="date" required></div>
+        <div class="field"><label>Hora inicio</label><input id="evTime" type="time"></div>
+        <div class="field"><label>Todo el día</label><input id="evAllDay" type="checkbox"></div>
+        <button type="submit" class="primary full">Guardar evento</button>
+      </form>
+    </dialog>
+
+    <dialog id="taskDialog">
+      <form method="dialog" class="modal-form">
+        <div class="modal-head"><h3>Nueva tarea</h3><button class="close">×</button></div>
+        <div class="field"><label>Tarea</label><input id="taskName" type="text" required></div>
+        <div class="field"><label>Fecha límite (opcional)</label><input id="taskDue" type="date"></div>
+        <button type="submit" class="primary full">Guardar tarea</button>
+      </form>
+    </dialog>
+
+    <dialog id="shopDialog">
+      <form method="dialog" class="modal-form">
+        <div class="modal-head"><h3>Producto de la compra</h3><button class="close">×</button></div>
+        <div class="field"><label>Producto</label><input id="shopName" type="text" required></div>
+        <button type="submit" class="primary full">Añadir</button>
+      </form>
+    </dialog>
+
+    <dialog id="expenseDialog">
+      <form method="dialog" class="modal-form">
+        <div class="modal-head"><h3>Nuevo gasto</h3><button class="close">×</button></div>
+        <div class="field"><label>Concepto</label><input id="expName" type="text" required></div>
+        <div class="field"><label>Importe (€)</label><input id="expAmount" type="number" min="0.01" step="0.01" required></div>
+        <div class="field"><label>Categoría</label><select id="expCategory"><option>Alimentación</option><option>Hogar</option><option>Recibos</option><option>Transporte</option><option>Otros</option></select></div>
+        <button type="submit" class="primary full">Registrar</button>
+      </form>
+    </dialog>
+
+    <dialog id="noteDialog">
+      <form method="dialog" class="modal-form">
+        <div class="modal-head"><h3>Nuevo aviso</h3><button class="close">×</button></div>
+        <div class="field"><label>Texto</label><textarea id="noteText" rows="3" required></textarea></div>
+        <button type="submit" class="primary full">Publicar</button>
+      </form>
+    </dialog>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

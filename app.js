@@ -1,57 +1,375 @@
-const KEY='casa-v1-local';
-const emptyData={person:'Yo',tasks:[],shopping:[],events:[],expenses:[],notes:[],menu:{}};
-let data;try{data={...emptyData,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{data={...emptyData}}
-const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
-function dateLabel(v){if(!v)return '';return new Date(v+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short'})}
-function render(){
- $('#greeting').textContent='¡Hola, '+data.person+'!';
- $('#todayLine').textContent=new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
- const pending=data.tasks.filter(x=>!x.done);
- $('#pendingCount').textContent=pending.length;
- $('#taskPreview').innerHTML=pending.slice(0,4).map(x=>`<div class="item"><div class="item-main"><b>${esc(x.name)}</b><small>${esc(x.owner)}${x.due?' · '+dateLabel(x.due):''}</small></div><span class="pill">Pendiente</span></div>`).join('')||'No hay tareas pendientes. ¡Todo al día!';
- const upcoming=data.events.filter(x=>x.date>=new Date().toISOString().slice(0,10)).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
- $('#upcoming').innerHTML=upcoming.map(x=>`<div class="item"><div class="item-main"><b>${esc(x.name)}</b><small>${dateLabel(x.date)}${x.time?' · '+esc(x.time):''} · ${esc(x.owner)}</small></div></div>`).join('')||'Todavía no hay eventos.';
- $('#whoBtn').textContent=data.person==='Mamá'?'👩':data.person==='Papá'?'👨':'🙂';
+// ============================================================================
+// CONFIGURACIÓN SUPABASE  -->  RELLENA con tus datos de Supabase
+// ============================================================================
+const SUPABASE_URL = 'TU_URL_DE_SUPABASE';        // ej: https://xyz.supabase.co
+const SUPABASE_ANON_KEY = 'TU_CLAVE_ANON';        // ej: eyJhbG...
+const supabase = supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let currentUser = null;
+let currentProfile = null;
+let calendar = null;
+
+// ---------- Utilidades DOM ----------
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Navegación de vistas ----------
+function showView(id) {
+  $$('.view').forEach(v => v.classList.remove('active'));
+  $(id).classList.add('active');
+  const viewKey = id.replace('#', '').replace('View', '');
+  $$('.bottom-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === viewKey));
 }
-function openSection(tab){
- const titles={agenda:'Agenda',tasks:'Tareas',shopping:'Lista de la compra',expenses:'Gastos',board:'Tablón familiar',menu:'Menú semanal',more:'Más opciones'};
- $('#dialogTitle').textContent=titles[tab]||'CASA';
- const body=$('#sectionBody'); let html='';
- if(tab==='tasks'){
- html=`<div class="field"><label>Nueva tarea</label><input id="taskName" placeholder="Ej. Poner lavadora"></div><div class="field"><label>Responsable</label><select id="taskOwner">${owners()}</select></div><div class="field"><label>Fecha (opcional)</label><input id="taskDue" type="date"></div><button class="primary" id="addTask">Añadir tarea</button><h3>Lista de tareas</h3>${data.tasks.map((x,i)=>`<div class="item"><input type="checkbox" data-task="${i}" ${x.done?'checked':''}><div class="item-main"><b>${esc(x.name)}</b><small>${esc(x.owner)}${x.due?' · '+dateLabel(x.due):''}</small></div><button class="text-btn danger" data-del-task="${i}">Eliminar</button></div>`).join('')||'<p class="muted">Todavía no hay tareas.</p>'}`;
- } else if(tab==='shopping'){
- html=`<div class="field"><label>Añadir producto</label><input id="shopName" placeholder="Ej. Leche"></div><button class="primary" id="addShop">Añadir a la compra</button><h3>Productos</h3>${data.shopping.map((x,i)=>`<div class="item"><input type="checkbox" data-shop="${i}" ${x.done?'checked':''}><div class="item-main"><b>${esc(x.name)}</b><small>Añadido por ${esc(x.by)}</small></div><button class="text-btn danger" data-del-shop="${i}">×</button></div>`).join('')||'<p class="muted">La lista está vacía.</p>'}`;
- } else if(tab==='agenda'){
- html=`<div class="field"><label>Evento o cita</label><input id="eventName" placeholder="Ej. Médico"></div><div class="field"><label>Fecha</label><input id="eventDate" type="date"></div><div class="field"><label>Hora (opcional)</label><input id="eventTime" type="time"></div><div class="field"><label>Para quién</label><select id="eventOwner">${owners(true)}</select></div><button class="primary" id="addEvent">Guardar evento</button><h3>Próximos eventos</h3>${data.events.slice().sort((a,b)=>a.date.localeCompare(b.date)).map((x,i)=>`<div class="item"><div class="item-main"><b>${esc(x.name)}</b><small>${dateLabel(x.date)} ${esc(x.time||'')} · ${esc(x.owner)}</small></div><button class="text-btn danger" data-del-event="${i}">×</button></div>`).join('')||'<p class="muted">No hay eventos.</p>'}`;
- } else if(tab==='expenses'){
- const total=data.expenses.reduce((s,x)=>s+Number(x.amount),0);
- html=`<div class="money">${total.toLocaleString('es-ES',{style:'currency',currency:'EUR'})}</div><p class="muted">Total registrado en este dispositivo</p><div class="field"><label>Concepto</label><input id="expenseName" placeholder="Ej. Supermercado"></div><div class="field"><label>Importe (€)</label><input id="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0,00"></div><div class="field"><label>Categoría</label><select id="expenseCategory"><option>Alimentación</option><option>Hogar</option><option>Recibos</option><option>Transporte</option><option>Otros</option></select></div><button class="primary" id="addExpense">Registrar gasto</button><h3>Movimientos</h3>${data.expenses.map((x,i)=>`<div class="item"><div class="item-main"><b>${esc(x.name)} · ${Number(x.amount).toFixed(2)} €</b><small>${esc(x.category)} · ${esc(x.by)} · ${dateLabel(x.date)}</small></div><button class="text-btn danger" data-del-expense="${i}">×</button></div>`).join('')||'<p class="muted">Todavía no hay gastos.</p>'}`;
- } else if(tab==='board'){
- html=`<div class="field"><label>Nuevo aviso o nota</label><textarea id="noteText" rows="3" placeholder="Escribe algo para la familia..."></textarea></div><button class="primary" id="addNote">Publicar aviso</button><h3>Avisos</h3>${data.notes.map((x,i)=>`<div class="item"><div class="item-main"><b>${esc(x.text)}</b><small>${esc(x.by)} · ${dateLabel(x.date)}</small></div><button class="text-btn danger" data-del-note="${i}">×</button></div>`).join('')||'<p class="muted">No hay avisos publicados.</p>'}`;
- } else if(tab==='menu'){
- const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
- html=`<p class="muted">Anota qué vais a comer cada día. Se guarda en este dispositivo.</p>${days.map(d=>`<div class="field"><label>${d}</label><input data-menu="${d}" value="${esc(data.menu[d]||'')}" placeholder="Comida / cena"></div>`).join('')}<button class="primary" id="saveMenu">Guardar menú</button>`;
- } else {
- html=`<h3>Otras opciones</h3><p class="muted">En próximas versiones: documentos de casa, mantenimiento y ajustes de recordatorios.</p><button class="secondary full" id="exportData">Exportar copia de seguridad</button><p class="muted">La copia incluye la información guardada en este navegador.</p>`;
- }
- body.innerHTML=html; $('#sectionDialog').showModal();
- $('#addTask')?.addEventListener('click',()=>{let name=$('#taskName').value.trim();if(!name)return;data.tasks.push({name,owner:$('#taskOwner').value,due:$('#taskDue').value,done:false});save();openSection('tasks')});
- $('#addShop')?.addEventListener('click',()=>{let name=$('#shopName').value.trim();if(!name)return;data.shopping.push({name,by:data.person,done:false});save();openSection('shopping')});
- $('#addEvent')?.addEventListener('click',()=>{let name=$('#eventName').value.trim(),date=$('#eventDate').value;if(!name||!date)return alert('Añade el nombre y la fecha.');data.events.push({name,date,time:$('#eventTime').value,owner:$('#eventOwner').value});save();openSection('agenda')});
- $('#addExpense')?.addEventListener('click',()=>{let name=$('#expenseName').value.trim(),amount=Number($('#expenseAmount').value);if(!name||!amount||amount<=0)return alert('Revisa el concepto y el importe.');data.expenses.unshift({name,amount,category:$('#expenseCategory').value,by:data.person,date:new Date().toISOString().slice(0,10)});save();openSection('expenses')});
- $('#addNote')?.addEventListener('click',()=>{let text=$('#noteText').value.trim();if(!text)return;data.notes.unshift({text,by:data.person,date:new Date().toISOString().slice(0,10)});save();openSection('board')});
- $('#saveMenu')?.addEventListener('click',()=>{document.querySelectorAll('[data-menu]').forEach(x=>data.menu[x.dataset.menu]=x.value);save();alert('Menú guardado.')});
- body.querySelectorAll('[data-task]').forEach(x=>x.addEventListener('change',()=>{data.tasks[+x.dataset.task].done=x.checked;save();openSection('tasks')}));
- body.querySelectorAll('[data-shop]').forEach(x=>x.addEventListener('change',()=>{data.shopping[+x.dataset.shop].done=x.checked;save();openSection('shopping')}));
- for(const [attr,key,tabName] of [['data-del-task','tasks','tasks'],['data-del-shop','shopping','shopping'],['data-del-event','events','agenda'],['data-del-expense','expenses','expenses'],['data-del-note','notes','board']]){
- body.querySelectorAll('['+attr+']').forEach(x=>x.addEventListener('click',()=>{data[key].splice(+x.getAttribute(attr),1);save();openSection(tabName)}));
- }
- $('#exportData')?.addEventListener('click',()=>{const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='casa-copia-seguridad.json';a.click();URL.revokeObjectURL(a.href)});
+$$('.bottom-nav button').forEach(b => b.onclick = () => showView('#' + b.dataset.view + 'View'));
+
+function showAuth()  { $('#authScreen').classList.add('active');  $('#app').classList.remove('active'); }
+function showApp()   { $('#authScreen').classList.remove('active'); $('#app').classList.add('active'); showView('#homeView'); }
+
+// ---------- Autenticación ----------
+async function initAuth() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) {
+    currentUser = session.user;
+    await loadProfile(currentUser.id);
+    showApp();
+  } else {
+    showAuth();
+  }
+
+  supabase.auth.onAuthStateChange(async (event, session) => {
+    if (session) {
+      currentUser = session.user;
+      await loadProfile(currentUser.id);
+      showApp();
+    } else {
+      currentUser = null;
+      currentProfile = null;
+      showAuth();
+    }
+  });
 }
-function owners(all=false){return (all?['Todos','Mamá','Papá','Yo']:['Mamá','Papá','Yo']).map(x=>`<option>${x}</option>`).join('')}
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{let t=b.dataset.tab;if(t==='home')return;if(t==='more')t='more';openSection(t)}));
-$('#whoBtn').addEventListener('click',()=>$('#personDialog').showModal());
-document.querySelectorAll('[data-person]').forEach(b=>b.addEventListener('click',()=>{data.person=b.dataset.person;save();$('#personDialog').close()}));
-render();
-if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+async function loadProfile(uid) {
+  const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+  currentProfile = data;
+  $('#userLine').textContent = `Sesión: ${data?.name || currentUser.email}`;
+}
+
+// --- Login / Registro ---
+$('#authForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const email = $('#authEmail').value.trim();
+  const password = $('#authPassword').value;
+  const name = $('#authName').value.trim() || email;
+  const isRegister = $('#authForm').dataset.mode === 'register';
+
+  try {
+    if (isRegister) {
+      const { error } = await supabase.auth.signUp({
+        email, password,
+        options: { data: { name, avatar_emoji: '🙂' } }
+      });
+      if (error) throw error;
+      alert('Cuenta creada. Ahora inicia sesión.');
+      $('#switchAuth').click();
+    } else {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+  } catch (err) {
+    alert(err.message || 'Error al iniciar sesión');
+  }
+};
+
+$('#switchAuth').onclick = () => {
+  const isReg = $('#authForm').dataset.mode === 'register';
+  $('#authForm').dataset.mode = isReg ? 'login' : 'register';
+  $('#authTitle').textContent = isReg ? 'Iniciar sesión' : 'Crear cuenta';
+  $('#authBtn').textContent = isReg ? 'Entrar' : 'Crear cuenta';
+  $('#switchAuth').textContent = isReg ? '¿No tienes cuenta? Regístrate' : '¿Ya tienes cuenta? Entra';
+  $('#registerNameField').style.display = isReg ? 'none' : 'block';
+};
+
+$('#logoutBtn').onclick = async () => {
+  await supabase.auth.signOut();
+};
+
+// ---------- Helpers de base de datos ----------
+async function fetchTable(table) {
+  const { data, error } = await supabase.from(table).select('*').order('created_at', { ascending: false });
+  if (error) console.error(error);
+  return data || [];
+}
+async function insertRow(table, row) {
+  const { data, error } = await supabase.from(table).insert([row]).select().single();
+  if (error) throw error;
+  return data;
+}
+async function updateRow(table, id, row) {
+  const { error } = await supabase.from(table).update(row).eq('id', id);
+  if (error) throw error;
+}
+async function deleteRow(table, id) {
+  const { error } = await supabase.from(table).delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- Tareas ----------
+async function loadTasks() {
+  const rows = await fetchTable('tasks');
+  const list = $('#tasksList');
+  list.innerHTML = '';
+  const pending = rows.filter(t => !t.done);
+  $('#pendingCount').textContent = pending.length;
+
+  rows.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''}>
+        <span style="text-decoration:${t.done ? 'line-through' : 'none'}">${esc(t.name)}</span>
+        ${t.due ? `<small style="margin-left:8px;color:#737a75">· ${t.due}</small>` : ''}
+      </label>
+      <button class="text-btn danger" data-del-task="${t.id}" style="padding:4px 8px;font-size:12px;">Eliminar</button>
+    `;
+    list.appendChild(el);
+  });
+
+  $('#taskPreview').innerHTML = pending.slice(0, 4).map(t =>
+    `<div class="item"><div class="item-main"><b>${esc(t.name)}</b><small>${t.due ? '· ' + t.due : ''}</small></div><span class="pill">Pendiente</span></div>`
+  ).join('') || 'No hay tareas pendientes. ¡Todo al día!';
+
+  $$('[data-task]').forEach(cb => cb.onchange = async () => {
+    await updateRow('tasks', cb.dataset.task, { done: cb.checked });
+    loadTasks();
+  });
+  $$('[data-del-task]').forEach(btn => btn.onclick = async () => {
+    if (confirm('¿Eliminar tarea?')) {
+      await deleteRow('tasks', btn.dataset.delTask);
+      loadTasks();
+    }
+  });
+}
+
+$('#addTaskBtn').onclick = () => { $('#taskName').value = ''; $('#taskDue').value = ''; $('#taskDialog').showModal(); };
+$('#taskDialog').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('#taskName').value.trim();
+  const due = $('#taskDue').value || null;
+  if (!name) return;
+  await insertRow('tasks', { name, owner: currentProfile?.id, due, created_by: currentUser.id, done: false });
+  $('#taskDialog').close();
+  loadTasks();
+};
+
+// ---------- Compra ----------
+async function loadShopping() {
+  const rows = await fetchTable('shopping');
+  const list = $('#shoppingList');
+  list.innerHTML = '';
+  rows.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" data-shop="${t.id}" ${t.done ? 'checked' : ''}>
+        <span style="text-decoration:${t.done ? 'line-through' : 'none'}">${esc(t.name)}</span>
+      </label>
+      <button class="text-btn danger" data-del-shop="${t.id}" style="padding:4px 8px;font-size:12px;">×</button>
+    `;
+    list.appendChild(el);
+  });
+  $$('[data-shop]').forEach(cb => cb.onchange = async () => {
+    await updateRow('shopping', cb.dataset.shop, { done: cb.checked });
+    loadShopping();
+  });
+  $$('[data-del-shop]').forEach(btn => btn.onclick = async () => {
+    await deleteRow('shopping', btn.dataset.delShop);
+    loadShopping();
+  });
+}
+
+$('#addShopBtn').onclick = () => { $('#shopName').value = ''; $('#shopDialog').showModal(); };
+$('#shopDialog').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('#shopName').value.trim();
+  if (!name) return;
+  await insertRow('shopping', { name, by: currentProfile?.id, done: false, created_by: currentUser.id });
+  $('#shopDialog').close();
+  loadShopping();
+};
+
+// ---------- Calendario ----------
+function initCalendar() {
+  calendar = new FullCalendar.Calendar($('#calendar'), {
+    initialView: 'dayGridMonth',
+    locale: 'es',
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listWeek' },
+    height: 'auto',
+    events: async (info, success) => {
+      const rows = await fetchTable('events');
+      success(rows.map(r => ({
+        id: r.id,
+        title: r.title,
+        start: r.start,
+        end: r.end,
+        allDay: r.all_day,
+        backgroundColor: r.owner === currentProfile?.id ? '#286a4c' : '#7a817c',
+        borderColor: r.owner === currentProfile?.id ? '#286a4c' : '#7a817c'
+      })));
+    },
+    eventClick: (info) => {
+      if (confirm('¿Eliminar este evento del calendario familiar?')) {
+        deleteRow('events', info.event.id).then(() => calendar.refetchEvents());
+      }
+    }
+  });
+  calendar.render();
+}
+
+async function loadUpcoming() {
+  const rows = await fetchTable('events');
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = rows.filter(e => e.start >= today).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 3);
+  $('#upcoming').innerHTML = upcoming.map(e =>
+    `<div class="item"><div class="item-main"><b>${esc(e.title)}</b><small>${new Date(e.start).toLocaleDateString('es-ES')} · ${e.owner ? '' : ''}</small></div></div>`
+  ).join('') || 'Todavía no hay eventos.';
+}
+
+$('#addEventBtn').onclick = () => {
+  $('#evTitle').value = ''; $('#evDate').value = ''; $('#evTime').value = ''; $('#evAllDay').checked = false;
+  $('#eventDialog').showModal();
+};
+$('#eventDialog').onsubmit = async (e) => {
+  e.preventDefault();
+  const title = $('#evTitle').value.trim();
+  const date = $('#evDate').value;
+  const time = $('#evTime').value;
+  const allDay = $('#evAllDay').checked;
+  if (!title || !date) return alert('Título y fecha son obligatorios');
+
+  const start = allDay ? date + 'T00:00:00' : date + 'T' + time + ':00';
+  const end = allDay ? null : (time ? date + 'T' + time + ':00' : null);
+
+  await insertRow('events', { title, start, end, owner: currentProfile?.id, all_day: allDay, created_by: currentUser.id });
+  $('#eventDialog').close();
+  calendar.refetchEvents();
+  loadUpcoming();
+};
+
+// ---------- Gastos ----------
+async function loadExpenses() {
+  const rows = await fetchTable('expenses');
+  const total = rows.reduce((s, x) => s + Number(x.amount || 0), 0);
+  $('#expenseTotal').textContent = total.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+  const list = $('#expensesList');
+  list.innerHTML = '';
+  rows.forEach(x => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `
+      <div class="item-main"><b>${esc(x.name)}</b> <small style="color:#737a75">· ${Number(x.amount).toFixed(2)} € · ${x.category}</small></div>
+      <button class="text-btn danger" data-del-expense="${x.id}" style="padding:4px 8px;font-size:12px;">×</button>
+    `;
+    list.appendChild(el);
+  });
+  $$('[data-del-expense]').forEach(btn => btn.onclick = async () => {
+    await deleteRow('expenses', btn.dataset.delExpense);
+    loadExpenses();
+  });
+}
+
+$('#addExpenseBtn').onclick = () => { $('#expName').value = ''; $('#expAmount').value = ''; $('#expenseDialog').showModal(); };
+$('#expenseDialog').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('#expName').value.trim();
+  const amount = Number($('#expAmount').value);
+  const category = $('#expCategory').value;
+  if (!name || !amount || amount <= 0) return alert('Revisa concepto e importe');
+  await insertRow('expenses', { name, amount, category, by: currentProfile?.id, date: new Date().toISOString().slice(0, 10), created_by: currentUser.id });
+  $('#expenseDialog').close();
+  loadExpenses();
+};
+
+// ---------- Tablón ----------
+async function loadNotes() {
+  const rows = await fetchTable('notes');
+  const list = $('#notesList');
+  list.innerHTML = '';
+  rows.forEach(x => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `
+      <div class="item-main"><b>${esc(x.text)}</b><small>${x.by ? '· compartido' : ''}</small></div>
+      <button class="text-btn danger" data-del-note="${x.id}" style="padding:4px 8px;font-size:12px;">×</button>
+    `;
+    list.appendChild(el);
+  });
+  $$('[data-del-note]').forEach(btn => btn.onclick = async () => {
+    await deleteRow('notes', btn.dataset.delNote);
+    loadNotes();
+  });
+}
+
+$('#addNoteBtn').onclick = () => { $('#noteText').value = ''; $('#noteDialog').showModal(); };
+$('#noteDialog').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('#noteText').value.trim();
+  if (!text) return;
+  await insertRow('notes', { text, by: currentProfile?.id, created_by: currentUser.id });
+  $('#noteDialog').close();
+  loadNotes();
+};
+
+// ---------- Menú ----------
+async function loadMenu() {
+  const rows = await fetchTable('menu');
+  const days = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+  const html = days.map(d => {
+    const row = rows.find(r => r.day === d);
+    return `
+      <div class="day-row">
+        <b>${d}</b>
+        <input data-menu="${d}" value="${esc(row?.meal || '')}" placeholder="Comida / cena">
+      </div>
+    `;
+  }).join('');
+  $('#menuList').innerHTML = html + '<div style="padding:12px"></div>';
+  $$('[data-menu]').forEach(inp => inp.onchange = async () => {
+    const d = inp.dataset.menu;
+    const meal = inp.value;
+    const existing = rows.find(r => r.day === d);
+    if (existing) {
+      await updateRow('menu', existing.id, { meal, updated_by: currentUser.id });
+    } else {
+      await insertRow('menu', { day: d, meal, updated_by: currentUser.id });
+    }
+  });
+}
+
+$('#saveMenuBtn').onclick = loadMenu;
+
+// ---------- Inicialización ----------
+initAuth();
+initCalendar();
+loadTasks();
+loadShopping();
+loadUpcoming();
+loadExpenses();
+loadNotes();
+loadMenu();
+
+// Reescuchar cambios en tiempo real de Supabase (opcional pero útil)
+supabase.channel('casa-changes')
+  .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+    loadTasks();
+    loadShopping();
+    loadUpcoming();
+    loadExpenses();
+    loadNotes();
+    loadMenu();
+    if (calendar) calendar.refetchEvents();
+  })
+  .subscribe();
