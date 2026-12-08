@@ -1,13 +1,22 @@
 // ============================================================================
 // CONFIGURACIÓN SUPABASE  -->  RELLENA con tus datos de Supabase
 // ============================================================================
-const SUPABASE_URL = 'TU_URL_DE_SUPABASE';        // ej: https://xyz.supabase.co
-const SUPABASE_ANON_KEY = 'TU_CLAVE_ANON';        // ej: eyJhbG...
-const supabase = supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const SUPABASE_URL = 'https://inuydfcbrrlpkbwfgkss.supabase.co';        // ej: https://inuydfcbrrlpkbwfgkss.supabase.co
+const SUPABASE_ANON_KEY = 'sb_publishable_kusNPeAavN5thEMqRTCJdQ_p_Il49Mq';        // ej: eyJhbG...
 
-let currentUser = null;
-let currentProfile = null;
-let calendar = null;
+let sb;  // cliente de Supabase (evitamos el nombre 'supabase' para no chocar con el CDN)
+try {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+} catch (err) {
+  console.error('Error inicializando Supabase:', err);
+  document.body.insertAdjacentHTML('afterbegin', `
+    <div style="padding:20px;background:#fee2e2;color:#991b1b;border-radius:12px;max-width:600px;margin:30px auto;font-family:system-ui;">
+      <strong>⚠️ Supabase no está configurado.</strong><br>
+      Edita <code>app.js</code> y pon tu <code>SUPABASE_URL</code> y <code>SUPABASE_ANON_KEY</code>.<br>
+      <small>Abre la consola (F12 → Consola) para ver el error detallado.</small>
+    </div>
+  `);
+}
 
 // ---------- Utilidades DOM ----------
 const $ = s => document.querySelector(s);
@@ -28,7 +37,7 @@ function showApp()   { $('#authScreen').classList.remove('active'); $('#app').cl
 
 // ---------- Autenticación ----------
 async function initAuth() {
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session } } = await sb.auth.getSession();
   if (session) {
     currentUser = session.user;
     await loadProfile(currentUser.id);
@@ -37,7 +46,7 @@ async function initAuth() {
     showAuth();
   }
 
-  supabase.auth.onAuthStateChange(async (event, session) => {
+  sb.auth.onAuthStateChange(async (event, session) => {
     if (session) {
       currentUser = session.user;
       await loadProfile(currentUser.id);
@@ -51,7 +60,7 @@ async function initAuth() {
 }
 
 async function loadProfile(uid) {
-  const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+  const { data } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
   currentProfile = data;
   $('#userLine').textContent = `Sesión: ${data?.name || currentUser.email}`;
 }
@@ -66,7 +75,7 @@ $('#authForm').onsubmit = async (e) => {
 
   try {
     if (isRegister) {
-      const { error } = await supabase.auth.signUp({
+      const { error } = await sb.auth.signUp({
         email, password,
         options: { data: { name, avatar_emoji: '🙂' } }
       });
@@ -74,7 +83,7 @@ $('#authForm').onsubmit = async (e) => {
       alert('Cuenta creada. Ahora inicia sesión.');
       $('#switchAuth').click();
     } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) throw error;
     }
   } catch (err) {
@@ -92,26 +101,26 @@ $('#switchAuth').onclick = () => {
 };
 
 $('#logoutBtn').onclick = async () => {
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
 };
 
 // ---------- Helpers de base de datos ----------
 async function fetchTable(table) {
-  const { data, error } = await supabase.from(table).select('*').order('created_at', { ascending: false });
+  const { data, error } = await sb.from(table).select('*').order('created_at', { ascending: false });
   if (error) console.error(error);
   return data || [];
 }
 async function insertRow(table, row) {
-  const { data, error } = await supabase.from(table).insert([row]).select().single();
+  const { data, error } = await sb.from(table).insert([row]).select().single();
   if (error) throw error;
   return data;
 }
 async function updateRow(table, id, row) {
-  const { error } = await supabase.from(table).update(row).eq('id', id);
+  const { error } = await sb.from(table).update(row).eq('id', id);
   if (error) throw error;
 }
 async function deleteRow(table, id) {
-  const { error } = await supabase.from(table).delete().eq('id', id);
+  const { error } = await sb.from(table).delete().eq('id', id);
   if (error) throw error;
 }
 
@@ -234,7 +243,7 @@ async function loadUpcoming() {
   const today = new Date().toISOString().slice(0, 10);
   const upcoming = rows.filter(e => e.start >= today).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 3);
   $('#upcoming').innerHTML = upcoming.map(e =>
-    `<div class="item"><div class="item-main"><b>${esc(e.title)}</b><small>${new Date(e.start).toLocaleDateString('es-ES')} · ${e.owner ? '' : ''}</small></div></div>`
+    `<div class="item"><div class="item-main"><b>${esc(e.title)}</b><small>${new Date(e.start).toLocaleDateString('es-ES')}</small></div></div>`
   ).join('') || 'Todavía no hay eventos.';
 }
 
@@ -361,8 +370,8 @@ loadExpenses();
 loadNotes();
 loadMenu();
 
-// Reescuchar cambios en tiempo real de Supabase (opcional pero útil)
-supabase.channel('casa-changes')
+// Reescuchar cambios en tiempo real de Supabase
+sb.channel('casa-changes')
   .on('postgres_changes', { event: '*', schema: 'public' }, () => {
     loadTasks();
     loadShopping();
